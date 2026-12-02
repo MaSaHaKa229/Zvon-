@@ -86,8 +86,6 @@ jobs:
           ls -la node_modules/mediasoup/worker/out/Release/ | grep -i mediasoup-worker
 
       - name: Проверка типов
-        # Не блокирует сборку: ошибки типов видны в логе, но установщики всё равно соберутся.
-        continue-on-error: true
         run: npm run typecheck
 
       - name: Сборка кода

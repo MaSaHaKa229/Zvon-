@@ -511,6 +511,7 @@ export class VoiceEngine {
 
   /** Микрофон открыт, но система его приглушила или остановила. */
   get micInterrupted(): boolean {
+    if (IOS && !this.shouldTransmit()) return false
     return this.micStream?.getAudioTracks().some((t) => t.readyState === 'ended' || t.muted) ?? false
   }
 
@@ -572,7 +573,7 @@ export class VoiceEngine {
   restartMic(reason: 'auto' | 'user' = 'user'): Promise<void> {
     if (reason === 'user') this.micQuickFailures = 0
     // Переоткрытие уже ждёт своей очереди — второе подряд не нужно (один сбой приходит двумя событиями).
-    if (this.micRestartQueued) return this.micQueue
+    if (this.micRestartQueued || (reason === 'auto' && this.micRestartRunning)) return this.micQueue
     if (reason === 'auto') {
       // Safari свёрнут: микрофон забрало другое приложение (видео, звонок). Не отбираем его обратно —
       // вернём, когда человек снова откроет страницу (см. visibilitychange в store/voice.ts).
@@ -588,12 +589,14 @@ export class VoiceEngine {
     this.micRestartQueued = true
     this.micQueue = this.micQueue.then(() => {
       this.micRestartQueued = false
-      return this.doRestartMic()
+      this.micRestartRunning = true
+      return this.doRestartMic().finally(() => { this.micRestartRunning = false })
     })
     return this.micQueue
   }
 
   private micRestartQueued = false
+  private micRestartRunning = false
 
   private async doRestartMic(attempt = 0): Promise<void> {
     if (!this.inChannel || !this.ready) return

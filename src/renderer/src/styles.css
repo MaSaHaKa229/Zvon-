@@ -1651,34 +1651,35 @@ input[type='range'] {
   justify-content: center;
 }
 
+.stage[hidden] {
+  display: none;
+}
+
 .stage-focus-layout {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-auto-flow: column;
   gap: 10px;
   height: 100%;
+  overflow-x: auto;
+  container-type: inline-size;
 }
 
 .stage-focus {
-  flex: 1;
-  min-height: 0;
-  display: flex;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  position: sticky;
+  left: 0;
+  width: 100cqw;
 }
 
 .stage-focus .tile {
-  flex: 1;
   aspect-ratio: auto;
   height: 100%;
 }
 
-.stage-strip {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  flex: 0 0 auto;
-}
-
-.strip-item {
-  flex: 0 0 200px;
+.stage-focus-layout > .stage-item {
+  grid-row: 2;
 }
 
 .tile {

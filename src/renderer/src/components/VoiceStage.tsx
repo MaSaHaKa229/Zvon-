@@ -64,7 +64,7 @@ function layerForWidth(width: number, maxLayer: number): number {
   return Math.min(maxLayer, byWidth)
 }
 
-export function VoiceStage() {
+export function VoiceStage({ hidden }: { hidden: boolean }) {
   const { t } = useTranslation()
   const channelId = useApp((s) => s.voiceChannelId)
   const channels = useApp((s) => s.channels)
@@ -99,7 +99,7 @@ export function VoiceStage() {
   const focusedTile = tiles.find((x) => x.key === focused) ?? null
 
   return (
-    <main className="stage">
+    <main className="stage" hidden={hidden}>
       <header className="chat-header">
         <VolumeIcon width={22} height={22} />
         <h3>{channel?.name ?? ''}</h3>
@@ -114,25 +114,15 @@ export function VoiceStage() {
       <div className="stage-body">
         {tiles.length === 0 ? (
           <div className="chat-empty">{t('stage.empty')}</div>
-        ) : focusedTile ? (
-          <div className="stage-focus-layout">
-            <div className="stage-focus">
-              <VideoTile tile={focusedTile} big />
-            </div>
-            <div className="stage-strip">
-              {tiles
-                .filter((x) => x.key !== focusedTile.key)
-                .map((x) => (
-                  <div className="strip-item" key={x.key}>
-                    <VideoTile tile={x} />
-                  </div>
-                ))}
-            </div>
-          </div>
         ) : (
-          <div className={tiles.length === 1 ? 'stage-grid single' : 'stage-grid'}>
-            {tiles.map((x) => (
-              <VideoTile key={x.key} tile={x} />
+          <div
+            className={focusedTile ? 'stage-focus-layout' : tiles.length === 1 ? 'stage-grid single' : 'stage-grid'}
+            style={focusedTile ? { gridTemplateColumns: `repeat(${Math.max(1, tiles.length - 1)}, min(200px, 100%))` } : undefined}
+          >
+            {tiles.map((tile) => (
+              <div key={tile.key} className={focusedTile === tile ? 'stage-focus' : 'stage-item'}>
+                <VideoTile tile={tile} big={focusedTile === tile} />
+              </div>
             ))}
           </div>
         )}
