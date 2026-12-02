@@ -19,3 +19,11 @@ export const CAN_SHARE_SCREEN = typeof navigator !== 'undefined' && typeof navig
 export const IS_PHONE =
   typeof navigator !== 'undefined' &&
   (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+export const IS_IOS =
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+export function iosPageInBackground(): boolean {
+  return IS_IOS && document.visibilityState !== 'visible'
+}

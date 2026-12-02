@@ -1,3 +1,4 @@
+import { IS_IOS as IOS, iosPageInBackground } from '../edition'
 /**
  * Медиадвижок клиента на mediasoup-client:
  * транспорты, микрофон, камера (VP8 simulcast), демонстрация экрана (VP9 SVC или VP8 simulcast)
@@ -109,11 +110,6 @@ const DENOISE_NOTICE = {
   error: 'Нейросеть шумоподавления дала сбой — работает упрощённый режим',
   overload: 'Процессор не успевает за нейросетью шумоподавления — включён упрощённый режим'
 } as const
-
-/** iPhone и iPad: HTMLMediaElement.volume там только для чтения. */
-const IOS =
-  typeof navigator !== 'undefined' &&
-  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
 const ICE_RESTART_DELAY_MS = 2_000
 const MAX_ICE_RESTARTS = 3
@@ -599,7 +595,7 @@ export class VoiceEngine {
   private micRestartRunning = false
 
   private async doRestartMic(attempt = 0): Promise<void> {
-    if (!this.inChannel || !this.ready) return
+    if (iosPageInBackground() || !this.inChannel || !this.ready) return
     const gen = this.gen
     if (!this.mic) {
       await this.startMic(gen)
@@ -1108,14 +1104,14 @@ export class VoiceEngine {
    * Лучше всего срабатывает прямо в обработчике нажатия: Safari охотнее запускает звук по действию пользователя.
    */
   async recoverAudio(): Promise<void> {
-    if (!this.inChannel || !this.ready) return
+    if (iosPageInBackground() || !this.inChannel || !this.ready) return
     const gen = this.gen
     diag(`восстанавливаю звук звонка (собеседников: ${this.remotes.size}, микрофон ${this.micInterrupted ? 'приглушён' : 'в порядке'})`)
     await this.rebuildPlayback()
-    if (!this.micInterrupted) return
+    if (iosPageInBackground() || gen !== this.gen || !this.micInterrupted) return
     await this.restartMic()
     // При перезаходе звук собеседников подключается после микрофона — повторяем тот же порядок.
-    if (gen === this.gen && this.ready) await this.rebuildPlayback()
+    if (!iosPageInBackground() && gen === this.gen && this.ready) await this.rebuildPlayback()
   }
 
   /** Поставить звук собеседников на паузу (звонок уступает звук видео из чата). */
