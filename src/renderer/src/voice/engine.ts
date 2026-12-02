@@ -1,3 +1,4 @@
+import { IS_IOS as IOS, iosPageInBackground } from '../edition'
 /**
  * Медиадвижок клиента на mediasoup-client:
  * транспорты, микрофон, камера (VP8 simulcast), демонстрация экрана (VP9 SVC или VP8 simulcast)
@@ -109,11 +110,6 @@ const DENOISE_NOTICE = {
   error: 'Нейросеть шумоподавления дала сбой — работает упрощённый режим',
   overload: 'Процессор не успевает за нейросетью шумоподавления — включён упрощённый режим'
 } as const
-
-/** iPhone и iPad: HTMLMediaElement.volume там только для чтения. */
-const IOS =
-  typeof navigator !== 'undefined' &&
-  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
 const ICE_RESTART_DELAY_MS = 2_000
 const MAX_ICE_RESTARTS = 3
@@ -511,6 +507,7 @@ export class VoiceEngine {
 
   /** Микрофон открыт, но система его приглушила или остановила. */
   get micInterrupted(): boolean {
+    if (IOS && !this.shouldTransmit()) return false
     return this.micStream?.getAudioTracks().some((t) => t.readyState === 'ended' || t.muted) ?? false
   }
 
@@ -572,7 +569,7 @@ export class VoiceEngine {
   restartMic(reason: 'auto' | 'user' = 'user'): Promise<void> {
     if (reason === 'user') this.micQuickFailures = 0
     // Переоткрытие уже ждёт своей очереди — второе подряд не нужно (один сбой приходит двумя событиями).
-    if (this.micRestartQueued) return this.micQueue
+    if (this.micRestartQueued || (reason === 'auto' && this.micRestartRunning)) return this.micQueue
     if (reason === 'auto') {
       // Safari свёрнут: микрофон забрало другое приложение (видео, звонок). Не отбираем его обратно —
       // вернём, когда человек снова откроет страницу (см. visibilitychange в store/voice.ts).
@@ -588,15 +585,17 @@ export class VoiceEngine {
     this.micRestartQueued = true
     this.micQueue = this.micQueue.then(() => {
       this.micRestartQueued = false
-      return this.doRestartMic()
+      this.micRestartRunning = true
+      return this.doRestartMic().finally(() => { this.micRestartRunning = false })
     })
     return this.micQueue
   }
 
   private micRestartQueued = false
+  private micRestartRunning = false
 
   private async doRestartMic(attempt = 0): Promise<void> {
-    if (!this.inChannel || !this.ready) return
+    if (iosPageInBackground() || !this.inChannel || !this.ready) return
     const gen = this.gen
     if (!this.mic) {
       await this.startMic(gen)
@@ -1105,14 +1104,14 @@ export class VoiceEngine {
    * Лучше всего срабатывает прямо в обработчике нажатия: Safari охотнее запускает звук по действию пользователя.
    */
   async recoverAudio(): Promise<void> {
-    if (!this.inChannel || !this.ready) return
+    if (iosPageInBackground() || !this.inChannel || !this.ready) return
     const gen = this.gen
     diag(`восстанавливаю звук звонка (собеседников: ${this.remotes.size}, микрофон ${this.micInterrupted ? 'приглушён' : 'в порядке'})`)
     await this.rebuildPlayback()
-    if (!this.micInterrupted) return
+    if (iosPageInBackground() || gen !== this.gen || !this.micInterrupted) return
     await this.restartMic()
     // При перезаходе звук собеседников подключается после микрофона — повторяем тот же порядок.
-    if (gen === this.gen && this.ready) await this.rebuildPlayback()
+    if (!iosPageInBackground() && gen === this.gen && this.ready) await this.rebuildPlayback()
   }
 
   /** Поставить звук собеседников на паузу (звонок уступает звук видео из чата). */

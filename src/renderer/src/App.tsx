@@ -12,12 +12,13 @@ import { bootApp, cleanError, dmPartner, openSearch } from './store/session'
 export function App() {
   const booted = useApp((s) => s.boot !== null)
   const screen = useApp((s) => s.screen)
-  const showStage = useApp((s) => s.mainView === 'voice' && s.voiceChannelId !== null)
+  const inVoice = useApp((s) => s.voiceChannelId !== null)
   const [bootError, setBootError] = useState<string | null>(null)
   // Телефон: каналы и участники открываются выдвижными панелями.
   const [drawer, setDrawer] = useState<'none' | 'channels' | 'members'>('none')
   const currentChannelId = useApp((s) => s.currentChannelId)
   const mainView = useApp((s) => s.mainView)
+  const showStage = inVoice && mainView === 'voice'
   useEffect(() => setDrawer('none'), [currentChannelId, mainView, screen])
 
   useEffect(() => {
@@ -44,7 +45,8 @@ export function App() {
         onMembers={() => setDrawer((d) => (d === 'members' ? 'none' : 'members'))}
       />
       <Sidebar />
-      {showStage ? <VoiceStage /> : <ChatView />}
+      {inVoice && <VoiceStage hidden={!showStage} />}
+      {!showStage && <ChatView />}
       <MemberList />
       <div className="drawer-backdrop" onClick={() => setDrawer('none')} />
       <Lightbox />
