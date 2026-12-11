@@ -548,10 +548,14 @@ export async function initVoiceGlobal(): Promise<void> {
     if (engine?.inChannel) diag(`страница ${document.visibilityState === 'visible' ? 'снова открыта' : 'скрыта'}`)
     if (document.visibilityState === 'visible') {
       yieldLogged = false
-      resumeCallAudio()
-      // Вернулись в браузер (после звонка по телефону, другого приложения) — микрофон мог остаться приглушённым.
       micRecoveries = 0
-      if (engine?.micInterrupted) scheduleMicRecovery(300)
+      if (IS_IOS && engine?.inChannel && callMayPlay()) {
+        // После разблокировки Safari иногда считает элемент играющим, хотя звука нет.
+        void engine.recoverAudio()
+        resumeSounds()
+      } else {
+        resumeCallAudio()
+      }
     }
   })
   initPlaybackGuard()

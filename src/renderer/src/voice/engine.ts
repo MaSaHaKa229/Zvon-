@@ -82,8 +82,8 @@ interface RemoteAudio {
   el: HTMLAudioElement
   /** Состояние паузы, которое мы последним выставили (чтобы не слать лишние запросы). */
   playing: boolean
-  /** Усиление выше 100%: звук идёт через Web Audio, а элемент играет беззвучно. */
-  boost: { source: MediaStreamAudioSourceNode; gain: GainNode } | null
+  /** Громкость через Web Audio. В Safari элемент воспроизводит выход обработчика. */
+  boost: { source: MediaStreamAudioSourceNode; gain: GainNode; output?: MediaStreamAudioDestinationNode } | null
 }
 
 /** Максимальная громкость участника и звука демонстрации (2 = 200%). */
@@ -1269,20 +1269,24 @@ export class VoiceEngine {
   }
 
   /**
-   * До 100% громкость задаёт сам элемент. Выше — HTMLMediaElement не умеет, поэтому звук идёт
-   * через GainNode, а элемент продолжает играть беззвучно: без этого Chrome не отдаёт удалённый звук в Web Audio.
+   * Громкость элемента регулируется до 100% на компьютере. Для усиления и регулировки на iOS используем GainNode.
    */
   private applyVolume(r: RemoteAudio): void {
     const v = this.volumeOf(r)
     // На iPhone громкость элемента менять нельзя (всегда 100%) — любая другая громкость идёт через Web Audio.
-    if (v <= 1 && !(IOS && v !== 1)) {
+    if (v === 0 || v === 1 || (!IOS && v < 1)) {
+      const restoreStream = Boolean(r.boost?.output)
       this.dropBoost(r)
       r.el.volume = v
-      r.el.muted = this.deafened
+      r.el.muted = this.deafened || v === 0
+      if (restoreStream) {
+        r.el.srcObject = new MediaStream([r.consumer.track])
+        this.play(r.el)
+      }
       return
     }
     r.el.volume = 1
-    r.el.muted = true
+    r.el.muted = !IOS || this.deafened
     if (!r.boost) {
       const ctx = this.boostContext()
       if (!ctx) {
@@ -1292,8 +1296,15 @@ export class VoiceEngine {
       }
       const source = ctx.createMediaStreamSource(new MediaStream([r.consumer.track]))
       const gain = ctx.createGain()
-      source.connect(gain).connect(ctx.destination)
-      r.boost = { source, gain }
+      // Safari воспроизводит обработанную дорожку через обычный элемент звонка.
+      const output = IOS ? ctx.createMediaStreamDestination() : undefined
+      gain.gain.value = this.deafened ? 0 : v
+      source.connect(gain).connect(output ?? ctx.destination)
+      r.boost = { source, gain, output }
+      if (output) {
+        r.el.srcObject = output.stream
+        this.play(r.el)
+      }
     }
     r.boost.gain.gain.value = this.deafened ? 0 : v
   }
@@ -1303,6 +1314,7 @@ export class VoiceEngine {
     try {
       r.boost.source.disconnect()
       r.boost.gain.disconnect()
+      r.boost.output?.stream.getTracks().forEach((track) => track.stop())
     } catch {
       /* уже отключено */
     }

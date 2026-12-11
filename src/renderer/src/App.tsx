@@ -5,6 +5,7 @@ import { ConnectScreen } from './components/ConnectScreen'
 import { MemberList } from './components/MemberList'
 import { Sidebar } from './components/Sidebar'
 import { VoiceStage } from './components/VoiceStage'
+import { IS_IOS } from './edition'
 import { Lightbox } from './components/Attachments'
 import { useApp } from './store/app'
 import { bootApp, cleanError, dmPartner, openSearch } from './store/session'
@@ -13,6 +14,32 @@ export function App() {
   const booted = useApp((s) => s.boot !== null)
   const screen = useApp((s) => s.screen)
   const inVoice = useApp((s) => s.voiceChannelId !== null)
+  const connected = useApp((s) => s.voiceStatus === 'connected')
+  useEffect(() => {
+    if (!IS_IOS || !connected || !navigator.wakeLock) return
+    let disposed = false
+    let pending = false
+    let lock: WakeLockSentinel | undefined
+    const keepAwake = async (): Promise<void> => {
+      if (document.visibilityState !== 'visible' || pending || (lock && !lock.released)) return
+      pending = true
+      try {
+        lock = await navigator.wakeLock.request('screen')
+        if (disposed) await lock.release()
+      } catch {
+        // iOS может запретить удержание экрана в режиме энергосбережения.
+      } finally {
+        pending = false
+      }
+    }
+    void keepAwake()
+    document.addEventListener('visibilitychange', keepAwake)
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', keepAwake)
+      void lock?.release().catch(() => undefined)
+    }
+  }, [connected])
   const [bootError, setBootError] = useState<string | null>(null)
   // Телефон: каналы и участники открываются выдвижными панелями.
   const [drawer, setDrawer] = useState<'none' | 'channels' | 'members'>('none')
