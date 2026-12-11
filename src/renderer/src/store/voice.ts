@@ -2,6 +2,7 @@
  * Действия голоса: вход/выход, mute/deafen, PTT, громкость участников,
  * восстановление после обрывов и перезапуска медиасервера.
  */
+import { IS_IOS, iosPageInBackground } from '../edition'
 import type { PttBinding } from '../../../preload/api'
 import type { ServerSnapshot, VoiceState } from '../../../shared/types'
 import type { ConnStatus, ZvonClient } from '../net/client'
@@ -342,11 +343,6 @@ export function setCallAudioSession(inCall: boolean): void {
   }
 }
 
-/** iPhone и iPad: любой браузер там работает на движке Safari и делит звук между звонком и видео по-своему. */
-const IS_IOS =
-  typeof navigator !== 'undefined' &&
-  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
-
 /* ======================= звонок и видео из чата ======================= */
 
 /*
@@ -386,7 +382,7 @@ function pageMediaPlaying(): boolean {
 
 /** Можно ли сейчас запускать звук звонка, не отнимая его у видео из чата. */
 function callMayPlay(): boolean {
-  return !pageMediaPlaying() || (IS_IOS && !overlayBlocked)
+  return !iosPageInBackground() && (!pageMediaPlaying() || (IS_IOS && !overlayBlocked))
 }
 
 /*
@@ -395,9 +391,6 @@ function callMayPlay(): boolean {
  * мы его не отбираем обратно (иначе видео в другом приложении не играет): звонок молчит и возвращается,
  * когда телефон сам отдаёт звук (видео закончилось) или когда человек снова открывает страницу.
  */
-function yieldingToOtherApp(): boolean {
-  return IS_IOS && document.visibilityState !== 'visible'
-}
 /** Чтобы запись об уступке попадала в журнал один раз за сворачивание. */
 let yieldLogged = false
 
@@ -412,7 +405,7 @@ export function notifyPageMediaPlaying(el: HTMLMediaElement): void {
   if (!IS_IOS || overlayBlocked || !engine?.inChannel) return
   // Небольшая задержка: Safari ставит звонок на паузу в момент запуска видео.
   setTimeout(() => {
-    if (!engine?.inChannel || el.paused || el.ended || overlayBlocked) return
+    if (iosPageInBackground() || !engine?.inChannel || el.paused || el.ended || overlayBlocked) return
     diag(`видео играет — возвращаю звук звонка поверх него (на паузе: ${engine.playbackStalled ? 'да' : 'нет'})`)
     overlaidEl = el
     overlaidAt = Date.now()
@@ -436,7 +429,7 @@ export function notifyPageMedia(playing: boolean, el?: HTMLMediaElement): void {
     const now = Date.now()
     // Видео остановилось сразу после того, как мы вернули звук звонка, и человек экрана не касался —
     // значит, его остановил Safari: вместе они у него не играют.
-    if (!el.ended && now - overlaidAt < 1200 && now - lastGestureAt > 700) {
+    if (!iosPageInBackground() && !el.ended && now - overlaidAt < 1200 && now - lastGestureAt > 700) {
       overlayBlocked = true
       diag('Safari остановил видео, когда вернулся звук звонка — на время видео звонок будет молчать')
       engine.pausePlayback()
@@ -452,7 +445,7 @@ export function notifyPageMedia(playing: boolean, el?: HTMLMediaElement): void {
     recoverTimer = null
     if (pageMediaCount > 0 || !engine?.inChannel) return
     // Видео остановилось, потому что Safari свернули, — звонок починится при возврате на страницу.
-    if (yieldingToOtherApp()) return
+    if (iosPageInBackground()) return
     micRecoveries = 0
     recoverOnGesture = IS_IOS
     void engine.recoverAudio()
@@ -514,7 +507,7 @@ function onMicInterrupted(interrupted: boolean): void {
  */
 function initPlaybackGuard(): void {
   const onMediaStop = (e: Event): void => {
-    if (e.target instanceof HTMLMediaElement) setTimeout(() => !yieldingToOtherApp() && resumeCallAudio(), 300)
+    if (e.target instanceof HTMLMediaElement) setTimeout(() => !iosPageInBackground() && resumeCallAudio(), 300)
   }
   document.addEventListener('pause', onMediaStop, true)
   document.addEventListener('ended', onMediaStop, true)
@@ -523,7 +516,7 @@ function initPlaybackGuard(): void {
     document.addEventListener(type, onUserGesture, { capture: true, passive: true })
   }
   setInterval(() => {
-    if (yieldingToOtherApp()) {
+    if (iosPageInBackground()) {
       if (!yieldLogged && engine?.inChannel && (engine.playbackStalled || engine.micInterrupted)) {
         yieldLogged = true
         diag('Safari свёрнут, звук забрало другое приложение — звонок молчит и ждёт')
@@ -555,10 +548,14 @@ export async function initVoiceGlobal(): Promise<void> {
     if (engine?.inChannel) diag(`страница ${document.visibilityState === 'visible' ? 'снова открыта' : 'скрыта'}`)
     if (document.visibilityState === 'visible') {
       yieldLogged = false
-      resumeCallAudio()
-      // Вернулись в браузер (после звонка по телефону, другого приложения) — микрофон мог остаться приглушённым.
       micRecoveries = 0
-      if (engine?.micInterrupted) scheduleMicRecovery(300)
+      if (IS_IOS && engine?.inChannel && callMayPlay()) {
+        // После разблокировки Safari иногда считает элемент играющим, хотя звука нет.
+        void engine.recoverAudio()
+        resumeSounds()
+      } else {
+        resumeCallAudio()
+      }
     }
   })
   initPlaybackGuard()

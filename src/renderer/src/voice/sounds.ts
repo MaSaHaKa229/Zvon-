@@ -1,3 +1,5 @@
+import { iosPageInBackground } from '../edition'
+
 /**
  * Короткие системные звуки, синтезированные WebAudio (без файлов-ресурсов).
  */
@@ -93,6 +95,7 @@ export function setSoundsOutput(deviceId: string): void {
 }
 
 export function playSound(name: SoundName, volume = 0.15): void {
+  if (iosPageInBackground() && ctx?.state !== 'running') return
   const c = context()
   if (!c) return
   const now = c.currentTime
